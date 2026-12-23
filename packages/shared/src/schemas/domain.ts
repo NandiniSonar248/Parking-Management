@@ -30,6 +30,11 @@ export const ALLOWED_FILE_EXTENSIONS = [
   'txt',
   'csv',
   'json',
+  'mp3',
+  'wav',
+  'aac',
+  'm4a',
+  'ogg',
   'mp4',
   'webm',
 ] as const;
@@ -44,6 +49,20 @@ export const ALLOWED_MIME_TYPES = [
   'text/plain',
   'text/csv',
   'application/json',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-wav',
+  'audio/vnd.wave',
+  'audio/aac',
+  'audio/x-aac',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/ogg',
+  'application/ogg',
+  'audio/webm',
   'video/mp4',
   'video/webm',
 ] as const;
@@ -156,9 +175,13 @@ export const fileUploadInitSchema = z.object({
 
 export const chatMessageSchema = z.object({
   id: z.string().uuid().optional(),
-  sessionId: z.string().uuid().optional(),
+  sessionId: z.string().uuid().nullable().optional(),
+  vehicleId: z.string().uuid().nullable().optional(),
+  ownerId: z.string().uuid().nullable().optional(),
+  registrationNumber: z.string().trim().max(32).nullable().optional(),
   channel: z.string().trim().min(2).max(64).default('FACILITY_GENERAL'),
   messageText: z.string().trim().min(1).max(2000),
+  createdAt: z.string().datetime().optional(),
 });
 
 export const syncOperationInputSchema = z.object({

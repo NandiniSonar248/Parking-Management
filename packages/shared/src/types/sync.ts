@@ -8,6 +8,15 @@ export const SYNC_STATUSES = [
 
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
 
+export const CRM_SYNC_STATUSES = [
+  'PENDING',
+  'SYNCING',
+  'SYNCED',
+  'FAILED',
+] as const;
+
+export type CrmSyncStatus = (typeof CRM_SYNC_STATUSES)[number];
+
 export const SYNC_OPERATION_TYPES = [
   'CREATE',
   'UPDATE',

@@ -28,7 +28,22 @@ BEGIN
     SELECT "vehicleId" INTO vid FROM public."ParkingSession"
       WHERE id=NEW."sessionId" AND "deletedAt" IS NULL;
     IF TG_TABLE_NAME='ChatMessage' THEN
-      IF NEW.channel <> 'CUSTOMER' OR vid IS NULL THEN RETURN NULL; END IF;
+      IF NEW.channel <> 'CUSTOMER' THEN RETURN NULL; END IF;
+      IF TG_OP='UPDATE' AND coalesce(NEW."crmSyncStatus"::text,'') <> 'PENDING' THEN RETURN NULL; END IF;
+      vid := coalesce(NEW."vehicleId", vid);
+      uid := NEW."ownerId";
+      IF uid IS NULL AND vid IS NOT NULL THEN
+        SELECT "ownerId" INTO uid FROM public."Vehicle" WHERE id=vid AND "deletedAt" IS NULL;
+      END IF;
+      IF uid IS NOT NULL THEN
+        INSERT INTO crm_sync.jobs(kind,source,customer,state,due,reason) VALUES ('chat',NEW.id,uid,'pending',now(),NULL)
+        ON CONFLICT (kind,source) DO UPDATE SET
+          customer=EXCLUDED.customer,
+          state=CASE WHEN crm_sync.jobs.state='sent' THEN 'sent' ELSE 'pending' END,
+          due=CASE WHEN crm_sync.jobs.state='sent' THEN crm_sync.jobs.due ELSE now() END,
+          reason=CASE WHEN crm_sync.jobs.state='sent' THEN crm_sync.jobs.reason ELSE NULL END;
+      END IF;
+      RETURN NULL;
     ELSE
       IF NEW."deletedAt" IS NOT NULL OR NEW."uploadStatus"::text NOT IN
         ('STORED_LOCAL','SYNCING_CLOUD','SYNCED_CLOUD') THEN RETURN NULL; END IF;
@@ -39,7 +54,7 @@ BEGIN
     SELECT "ownerId" INTO uid FROM public."Vehicle" WHERE id=vid AND "deletedAt" IS NULL;
     IF uid IS NOT NULL THEN
       INSERT INTO crm_sync.jobs(kind,source,customer) VALUES
-        (CASE WHEN TG_TABLE_NAME='ChatMessage' THEN 'chat' ELSE 'file' END, NEW.id,uid)
+        ('file', NEW.id, uid)
         ON CONFLICT DO NOTHING;
     END IF;
   END IF;
@@ -52,7 +67,9 @@ DROP TRIGGER IF EXISTS crm_capture ON public."Vehicle";
 CREATE TRIGGER crm_capture AFTER INSERT OR DELETE OR UPDATE OF "ownerId","registrationNumber","deletedAt"
 ON public."Vehicle" FOR EACH ROW EXECUTE FUNCTION crm_sync.capture();
 DROP TRIGGER IF EXISTS crm_capture ON public."ChatMessage";
-CREATE TRIGGER crm_capture AFTER INSERT ON public."ChatMessage" FOR EACH ROW EXECUTE FUNCTION crm_sync.capture();
+CREATE TRIGGER crm_capture AFTER INSERT OR UPDATE OF "crmSyncStatus","vehicleId","ownerId" ON public."ChatMessage"
+FOR EACH ROW WHEN (NEW.channel = 'CUSTOMER')
+EXECUTE FUNCTION crm_sync.capture();
 DROP TRIGGER IF EXISTS crm_capture ON public."FileMetadata";
 CREATE TRIGGER crm_capture AFTER INSERT OR UPDATE OF "uploadStatus","vehicleId","sessionId"
 ON public."FileMetadata" FOR EACH ROW EXECUTE FUNCTION crm_sync.capture();

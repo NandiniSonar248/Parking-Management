@@ -230,7 +230,18 @@ filesRouter.post('/:id/complete', requirePermission(PERMISSIONS.FILE_UPLOAD), as
           `File signature (${detected?.mime ?? 'unknown'}) does not match an approved file type.`
         );
       }
-      detectedMime = detected.mime;
+      // WebM audio and video share the same EBML container signature ('video/webm');
+      // preserve declared 'audio/webm' so offline/online playback renders an audio player.
+      if (meta.mimeType === 'audio/webm' && detected.mime === 'video/webm') {
+        detectedMime = 'audio/webm';
+      } else if (
+        (meta.mimeType === 'audio/m4a' || meta.mimeType === 'audio/x-m4a') &&
+        (detected.mime === 'audio/mp4' || detected.mime === 'video/mp4')
+      ) {
+        detectedMime = 'audio/mp4';
+      } else {
+        detectedMime = detected.mime;
+      }
     } else {
       // Check text files do not contain null bytes
       if (assembled.includes(0)) {

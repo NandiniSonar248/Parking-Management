@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Upload, FileText, Image as ImageIcon, Film, Eye, AlertTriangle } from 'lucide-react';
+import { Upload, FileText, Image as ImageIcon, Film, Music, Eye, AlertTriangle } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { db, type LocalFileMetadata } from '../../db/dexie';
@@ -127,7 +127,7 @@ export function FilesPage() {
               <Upload className="h-4 w-4 text-teal-700" /> Upload File Offline
             </h3>
             <p className="text-xs text-slate-500">
-              Images, PDF, DOCX, XLSX, TXT/CSV/JSON, MP4/WEBM · SHA-256 verified & chunked
+              Images, PDF, DOCX, XLSX, TXT/CSV/JSON, Audio (MP3, WAV, AAC, M4A, OGG, WEBM), Video (MP4, WEBM) · SHA-256 verified & chunked
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -174,7 +174,7 @@ export function FilesPage() {
               <input
                 type="file"
                 className="hidden"
-                accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt,.csv,.json,.mp4,.webm"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt,.csv,.json,.mp3,.wav,.aac,.m4a,.ogg,.mp4,.webm"
                 onChange={handleFileSelect}
               />
             </label>
@@ -195,6 +195,8 @@ export function FilesPage() {
                     <div className="flex items-center gap-2.5">
                       {f.mimeType.startsWith('image/') ? (
                         <ImageIcon className="h-4 w-4 text-teal-600" />
+                      ) : f.mimeType.startsWith('audio/') ? (
+                        <Music className="h-4 w-4 text-amber-600" />
                       ) : f.mimeType.startsWith('video/') ? (
                         <Film className="h-4 w-4 text-purple-600" />
                       ) : (
@@ -241,6 +243,9 @@ export function FilesPage() {
             {previewFile.mimeType.startsWith('image/') && (
               <img src={previewUrl} alt={previewFile.originalName} className="max-h-96 rounded border" />
             )}
+            {previewFile.mimeType.startsWith('audio/') && (
+              <audio src={previewUrl} controls className="w-full max-w-2xl" />
+            )}
             {previewFile.mimeType.startsWith('video/') && (
               <video src={previewUrl} controls className="max-h-96 w-full max-w-2xl rounded border bg-black" />
             )}
@@ -253,6 +258,7 @@ export function FilesPage() {
               </pre>
             )}
             {!previewFile.mimeType.startsWith('image/') &&
+              !previewFile.mimeType.startsWith('audio/') &&
               !previewFile.mimeType.startsWith('video/') &&
               previewFile.mimeType !== 'application/pdf' &&
               previewText === null && (

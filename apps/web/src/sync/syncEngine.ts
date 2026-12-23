@@ -534,10 +534,18 @@ class OfflineSyncEngine {
       chatMessages?: Array<{
         id: string;
         sessionId?: string | null;
+        vehicleId?: string | null;
+        ownerId?: string | null;
+        registrationNumber?: string | null;
+        senderUserId?: string | null;
         channel: string;
         messageText: string;
+        crmSyncStatus?: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | null;
+        crmRecordId?: string | null;
+        crmLastError?: string | null;
+        crmSyncedAt?: string | null;
         createdAt: string;
-        sender?: { fullName: string } | null;
+        sender?: { id?: string; fullName: string } | null;
       }>;
     }>('/api/v1/sync/pull');
 
@@ -775,10 +783,18 @@ class OfflineSyncEngine {
           await db.chatMessages.put({
             id: m.id,
             sessionId: m.sessionId ?? null,
+            vehicleId: m.vehicleId ?? null,
+            ownerId: m.ownerId ?? null,
+            registrationNumber: m.registrationNumber ?? null,
+            senderUserId: m.senderUserId ?? m.sender?.id ?? null,
             senderName: m.sender?.fullName ?? 'Staff',
             channel: m.channel,
             messageText: m.messageText,
             syncStatus: 'SYNCED',
+            crmSyncStatus: m.crmSyncStatus ?? (m.channel === 'CUSTOMER' ? 'PENDING' : null),
+            crmRecordId: m.crmRecordId ?? null,
+            crmLastError: m.crmLastError ?? null,
+            crmSyncedAt: m.crmSyncedAt ?? null,
             createdAt: m.createdAt,
           });
         }

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { EntityType, RateSnapshot, SyncOperationType, SyncStatus } from '@parking/shared';
+import type { CrmSyncStatus, EntityType, RateSnapshot, SyncOperationType, SyncStatus } from '@parking/shared';
 
 export interface LocalFacility {
   id: string;
@@ -159,10 +159,18 @@ export interface LocalFileChunk {
 export interface LocalChatMessage {
   id: string;
   sessionId?: string | null;
+  vehicleId?: string | null;
+  ownerId?: string | null;
+  registrationNumber?: string | null;
+  senderUserId?: string | null;
   senderName: string;
   channel: string;
   messageText: string;
   syncStatus: SyncStatus;
+  crmSyncStatus?: CrmSyncStatus | null;
+  crmRecordId?: string | null;
+  crmLastError?: string | null;
+  crmSyncedAt?: string | null;
   createdAt: string;
 }
 
@@ -229,6 +237,10 @@ export class ParkingDexieDB extends Dexie {
 
     this.version(2).stores({
       payments: 'id, sessionId, receiptNumber, paymentStatus, syncStatus, updatedAt',
+    });
+
+    this.version(3).stores({
+      chatMessages: 'id, sessionId, vehicleId, ownerId, channel, createdAt, syncStatus, crmSyncStatus',
     });
   }
 }

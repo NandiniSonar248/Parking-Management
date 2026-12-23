@@ -174,16 +174,60 @@ syncRouter.post('/push', requirePermission(PERMISSIONS.SYNC_TRIGGER), async (req
           results.push({ operationId: op.id, idempotencyKey: op.idempotencyKey, status: 'SYNCED' });
         } else if (op.entityType === 'CHAT_MESSAGE') {
           const p = op.payload as Record<string, unknown>;
+          const channel = String(p.channel ?? 'FACILITY_GENERAL');
+          const isCustomerChannel = channel === 'CUSTOMER';
+          let vehicleId = (p.vehicleId as string | null) ?? null;
+          let ownerId = (p.ownerId as string | null) ?? null;
+          let registrationNumber = (p.registrationNumber as string | null) ?? null;
+
+          if (vehicleId && (!ownerId || !registrationNumber)) {
+            const v = await prisma.vehicle.findUnique({
+              where: { id: vehicleId },
+              select: { ownerId: true, registrationNumber: true },
+            });
+            if (v) {
+              ownerId = ownerId ?? v.ownerId;
+              registrationNumber = registrationNumber ?? v.registrationNumber;
+            }
+          }
+
+          const createdAt =
+            typeof p.createdAt === 'string' && !Number.isNaN(Date.parse(p.createdAt))
+              ? new Date(p.createdAt)
+              : new Date(op.createdAt);
+
           await prisma.chatMessage.upsert({
             where: { id: op.entityId },
             update: {},
             create: {
               id: op.entityId,
               sessionId: (p.sessionId as string | null) ?? null,
+              vehicleId,
+              ownerId,
+              registrationNumber,
               senderUserId: req.auth!.userId,
               originDeviceId: req.auth!.deviceId,
-              channel: String(p.channel ?? 'FACILITY_GENERAL'),
+              channel,
               messageText: String(p.messageText ?? ''),
+              syncStatus: 'SYNCED',
+              crmSyncStatus: isCustomerChannel ? 'PENDING' : null,
+              createdAt,
+            },
+          });
+
+          await prisma.syncOperation.upsert({
+            where: { idempotencyKey: op.idempotencyKey },
+            update: { syncStatus: 'SYNCED', lastError: null },
+            create: {
+              id: op.id,
+              idempotencyKey: op.idempotencyKey,
+              entityType: 'CHAT_MESSAGE',
+              entityId: op.entityId,
+              operationType: 'CREATE',
+              deviceId: req.auth!.deviceId,
+              payloadVersion: op.payloadVersion,
+              payload: op.payload as Prisma.InputJsonValue,
+              syncStatus: 'SYNCED',
             },
           });
           results.push({ operationId: op.id, idempotencyKey: op.idempotencyKey, status: 'SYNCED' });

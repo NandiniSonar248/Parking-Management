@@ -99,6 +99,13 @@ enum SyncStatus {
   CONFLICT
 }
 
+enum CrmSyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  FAILED
+}
+
 enum SyncOperationType {
   CREATE
   UPDATE
@@ -339,6 +346,7 @@ model VehicleOwner {
   deletedAt      DateTime?
 
   vehicles       Vehicle[]
+  chatMessages   ChatMessage[]
 
   @@index([fullName])
   @@index([phoneHash])
@@ -363,6 +371,7 @@ model Vehicle {
 
   sessions           ParkingSession[]
   files              FileMetadata[]
+  chatMessages       ChatMessage[]
 
   @@index([ownerId])
   @@index([vehicleType])
@@ -533,21 +542,32 @@ model FileMetadata {
 }
 
 model ChatMessage {
-  id             String          @id @default(uuid()) @db.Uuid
-  sessionId      String?         @db.Uuid
-  session        ParkingSession? @relation(fields: [sessionId], references: [id])
-  senderUserId   String          @db.Uuid
-  sender         User            @relation(fields: [senderUserId], references: [id])
-  originDeviceId String?         @db.Uuid
-  channel        String          @default("FACILITY_GENERAL")
-  messageText    String
-  syncStatus     SyncStatus      @default(PENDING)
-  cloudSyncedAt  DateTime?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id                 String          @id @default(uuid()) @db.Uuid
+  sessionId          String?         @db.Uuid
+  session            ParkingSession? @relation(fields: [sessionId], references: [id])
+  vehicleId          String?         @db.Uuid
+  vehicle            Vehicle?        @relation(fields: [vehicleId], references: [id])
+  ownerId            String?         @db.Uuid
+  owner              VehicleOwner?   @relation(fields: [ownerId], references: [id])
+  registrationNumber String?
+  senderUserId       String          @db.Uuid
+  sender             User            @relation(fields: [senderUserId], references: [id])
+  originDeviceId     String?         @db.Uuid
+  channel            String          @default("FACILITY_GENERAL")
+  messageText        String
+  syncStatus         SyncStatus      @default(PENDING)
+  cloudSyncedAt      DateTime?
+  crmSyncStatus      CrmSyncStatus?
+  crmRecordId        String?
+  crmLastError       String?
+  crmSyncedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   @@index([sessionId, createdAt])
+  @@index([vehicleId, createdAt])
   @@index([channel, createdAt])
+  @@index([crmSyncStatus])
 }
 
 model Notification {

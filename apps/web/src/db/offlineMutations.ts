@@ -613,8 +613,91 @@ function inferMimeFromExtension(ext: string): string {
     txt: 'text/plain',
     csv: 'text/csv',
     json: 'application/json',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    aac: 'audio/aac',
+    m4a: 'audio/mp4',
+    ogg: 'audio/ogg',
     mp4: 'video/mp4',
     webm: 'video/webm',
   };
   return map[ext] ?? 'application/octet-stream';
+}
+
+export interface OfflineCustomerChatInput {
+  vehicleId: string;
+  ownerId: string;
+  registrationNumber: string;
+  sessionId?: string | null;
+  messageText: string;
+  senderUserId: string;
+  senderName: string;
+}
+
+/**
+ * Saves a customer-specific chat message immediately in IndexedDB and queues it in the
+ * transactional outbox for PostgreSQL + Zoho CRM synchronization.
+ */
+export async function createOfflineCustomerChatMessage(input: OfflineCustomerChatInput) {
+  const text = input.messageText.trim();
+  if (!text) {
+    throw new Error('Message text cannot be empty.');
+  }
+
+  const msgId = newUuid();
+  const ts = nowIso();
+
+  return db.transaction('rw', [db.chatMessages, db.outbox], async () => {
+    const pendingVehicleOp = await db.outbox
+      .where('entityId')
+      .equals(input.vehicleId)
+      .and((o) => o.entityType === 'VEHICLE' && o.syncStatus !== 'SYNCED')
+      .first();
+
+    await db.chatMessages.put({
+      id: msgId,
+      sessionId: input.sessionId ?? null,
+      vehicleId: input.vehicleId,
+      ownerId: input.ownerId,
+      registrationNumber: input.registrationNumber,
+      senderUserId: input.senderUserId,
+      senderName: input.senderName,
+      channel: 'CUSTOMER',
+      messageText: text,
+      syncStatus: 'PENDING',
+      crmSyncStatus: 'PENDING',
+      crmRecordId: null,
+      crmLastError: null,
+      crmSyncedAt: null,
+      createdAt: ts,
+    });
+
+    await db.outbox.put({
+      id: newUuid(),
+      idempotencyKey: newUuid(),
+      entityType: 'CHAT_MESSAGE',
+      entityId: msgId,
+      operationType: 'CREATE',
+      dependsOnId: pendingVehicleOp?.id ?? null,
+      payloadVersion: 1,
+      payload: {
+        id: msgId,
+        sessionId: input.sessionId ?? null,
+        vehicleId: input.vehicleId,
+        ownerId: input.ownerId,
+        registrationNumber: input.registrationNumber,
+        channel: 'CUSTOMER',
+        messageText: text,
+        senderUserId: input.senderUserId,
+        senderName: input.senderName,
+        createdAt: ts,
+      },
+      syncStatus: 'PENDING',
+      retryCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    return { id: msgId, createdAt: ts };
+  });
 }

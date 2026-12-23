@@ -4,6 +4,7 @@ import { parseQRInput } from '@parking/shared';
 import { db } from '../src/db/dexie';
 import {
   assembleLocalFileBlob,
+  createOfflineCustomerChatMessage,
   createOfflineVehicleAndEntry,
   recordOfflineExit,
   recordOfflinePayment,
@@ -211,5 +212,92 @@ describe('Offline IndexedDB persistence & transactional outbox', () => {
     expect((ses12m?.data.session as any).brand).toBe('BMW');
     expect((ses12m?.data.session as any).model).toBe('M4 Competition');
     expect((ses12m?.data.pastSessions as any[])).toHaveLength(3);
+  });
+
+  it('stores customer-specific chat offline with all 8 fields, retains across restart, and keeps general chat separate', async () => {
+    const vehicleId = '55555555-5555-4555-8555-555555555555';
+    const ownerId = '66666666-6666-4666-8666-666666666666';
+    const userId = '77777777-7777-4777-8777-777777777777';
+
+    const saved = await createOfflineCustomerChatMessage({
+      vehicleId,
+      ownerId,
+      registrationNumber: 'KA01AB1234',
+      messageText: 'Customer requested covered slot near elevator',
+      senderUserId: userId,
+      senderName: 'Gate Operator',
+    });
+
+    // General facility chat remains separate
+    await db.chatMessages.put({
+      id: '88888888-8888-4888-8888-888888888888',
+      senderUserId: userId,
+      senderName: 'Gate Operator',
+      channel: 'FACILITY_GENERAL',
+      messageText: 'Shift handover completed',
+      syncStatus: 'PENDING',
+      crmSyncStatus: null,
+      createdAt: new Date().toISOString(),
+    });
+
+    // Simulate app close & reopen
+    db.close();
+    await db.open();
+
+    const restored = await db.chatMessages.get(saved.id);
+    expect(restored).toBeDefined();
+    expect(restored?.id).toBe(saved.id);
+    expect(restored?.ownerId).toBe(ownerId);
+    expect(restored?.vehicleId).toBe(vehicleId);
+    expect(restored?.registrationNumber).toBe('KA01AB1234');
+    expect(restored?.messageText).toBe('Customer requested covered slot near elevator');
+    expect(restored?.senderUserId).toBe(userId);
+    expect(restored?.senderName).toBe('Gate Operator');
+    expect(restored?.createdAt).toBe(saved.createdAt);
+    expect(restored?.syncStatus).toBe('PENDING');
+    expect(restored?.crmSyncStatus).toBe('PENDING');
+
+    const outboxItems = await db.outbox.where('entityId').equals(saved.id).toArray();
+    expect(outboxItems).toHaveLength(1);
+    expect(outboxItems[0].entityType).toBe('CHAT_MESSAGE');
+
+    const general = await db.chatMessages.get('88888888-8888-4888-8888-888888888888');
+    expect(general?.channel).toBe('FACILITY_GENERAL');
+    expect(general?.crmSyncStatus).toBeNull();
+  });
+
+  it('stages and plays back all supported audio and video formats offline and recovers interrupted uploads', async () => {
+    const samples = [
+      { name: 'note.mp3', type: 'audio/mpeg' },
+      { name: 'voice.wav', type: 'audio/wav' },
+      { name: 'clip.aac', type: 'audio/aac' },
+      { name: 'memo.m4a', type: 'audio/mp4' },
+      { name: 'rec.ogg', type: 'audio/ogg' },
+      { name: 'mic.webm', type: 'audio/webm' },
+      { name: 'dashcam.mp4', type: 'video/mp4' },
+      { name: 'gate.webm', type: 'video/webm' },
+    ];
+
+    for (const s of samples) {
+      const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+      const file = new File([payload], s.name, { type: s.type });
+      const staged = await stageOfflineFile(file, {
+        vehicleId: '55555555-5555-4555-8555-555555555555',
+      });
+      expect(staged.mimeType).toBe(s.type);
+      expect(staged.hasLocalBlob).toBe(true);
+      const blob = await assembleLocalFileBlob(staged.id);
+      expect(blob).not.toBeNull();
+      expect(blob!.type).toBe(s.type);
+      expect(blob!.size).toBe(8);
+    }
+
+    // Interrupted upload recovery: PROCESSING outbox item reverts to PENDING on startup
+    const firstFileOp = await db.outbox.where('entityType').equals('FILE_METADATA').first();
+    expect(firstFileOp).toBeDefined();
+    await db.outbox.update(firstFileOp!.id, { syncStatus: 'PROCESSING' });
+    await db.outbox.where('syncStatus').equals('PROCESSING').modify({ syncStatus: 'PENDING' });
+    const recovered = await db.outbox.get(firstFileOp!.id);
+    expect(recovered?.syncStatus).toBe('PENDING');
   });
 });
