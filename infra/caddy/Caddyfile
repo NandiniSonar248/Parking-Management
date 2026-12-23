@@ -1,0 +1,31 @@
+{
+  local_certs
+  auto_https off
+}
+
+https://park-b1.local, https://localhost {
+  tls /etc/caddy/certs/server.crt /etc/caddy/certs/server.key
+
+  encode gzip zstd
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+
+  handle /api/* {
+    reverse_proxy host.docker.internal:4000
+  }
+
+  handle /socket.io/* {
+    reverse_proxy host.docker.internal:4000
+  }
+
+  handle {
+    root * /srv/web
+    try_files {path} /index.html
+    file_server
+  }
+}

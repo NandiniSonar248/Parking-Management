@@ -1,0 +1,199 @@
+import type { PrismaClient } from '@parking/database';
+
+import { getObjectStorage } from '../../storage/objectStorage.js';
+
+import { syncCustomer } from './records.js';
+
+import { zohoPost } from './zoho.js';
+
+
+// ========================================
+// CHAT MESSAGE SYNCHRONIZATION
+// ========================================
+
+export async function syncChat(
+  db: PrismaClient,
+  id: string
+) {
+
+  if (process.env.ZOHO_CRM_ENABLED !== 'true') {
+    return null;
+  }
+
+  // Fetch chat message from PostgreSQL
+  const m = await db.chatMessage.findUnique({
+    where: { id },
+
+    include: {
+      session: {
+        include: {
+          vehicle: true
+        }
+      }
+    }
+  });
+
+  // Skip unassociated or general messages
+  if (
+    !m?.session ||
+    m.session.deletedAt ||
+    m.session.vehicle.deletedAt ||
+    m.channel !== 'CUSTOMER' ||
+    !m.messageText.trim()
+  ) {
+    return null;
+  }
+
+  // Get the associated CRM customer
+  const customer = await syncCustomer(
+    db,
+    m.session.vehicle.ownerId
+  );
+
+  if (!customer) {
+    return null;
+  }
+
+  // Upload message into CRM Notes
+  return zohoPost(
+    'Customers/' + customer + '/Notes',
+    {
+      data: [
+        {
+          Note_Title: 'Customer chat ' + m.id,
+          Note_Content: m.messageText
+        }
+      ]
+    }
+  );
+}
+
+
+// ========================================
+// ATTACHMENT SYNCHRONIZATION
+// ========================================
+
+export async function syncAttachment(
+  db: PrismaClient,
+  id: string
+) {
+
+  if (process.env.ZOHO_CRM_ENABLED !== 'true') {
+    return null;
+  }
+
+  // Fetch attachment information
+  const f = await db.fileMetadata.findUnique({
+    where: { id },
+
+    include: {
+      vehicle: true,
+
+      session: {
+        include: {
+          vehicle: true
+        }
+      }
+    }
+  });
+
+  if (!f || f.deletedAt || f.session?.deletedAt) {
+    return null;
+  }
+
+  // Check whether file is completely stored
+  if (
+    ![
+      'STORED_LOCAL',
+      'SYNCING_CLOUD',
+      'SYNCED_CLOUD'
+    ].includes(f.uploadStatus)
+  ) {
+    return null;
+  }
+
+  // Validate customer association
+  if (
+    f.vehicleId &&
+    f.session &&
+    f.vehicleId !== f.session.vehicleId
+  ) {
+    throw new Error('Conflicting file links');
+  }
+
+  const vehicle = f.vehicle ?? f.session?.vehicle;
+
+  if (!vehicle || vehicle.deletedAt) {
+    return null;
+  }
+
+  // Initial application upload limit
+  const limit = 20_000_000;
+
+  if (f.sizeBytes > BigInt(limit)) {
+    throw new Error('File exceeds upload limit');
+  }
+
+  // Find or create CRM customer
+  const customer = await syncCustomer(
+    db,
+    vehicle.ownerId
+  );
+
+  if (!customer) {
+    return null;
+  }
+
+  // Get file from existing storage
+  const storage = getObjectStorage();
+
+  const { stream } = await storage.getObjectStream(
+    f.bucketName,
+    f.objectKey
+  );
+
+  const chunks: Uint8Array[] = [];
+
+  let size = 0;
+
+  // Read file data
+  for await (const chunk of stream) {
+
+    const bytes = new Uint8Array(chunk);
+
+    size += bytes.length;
+
+    if (size > limit) {
+      throw new Error('File exceeds upload limit');
+    }
+
+    chunks.push(bytes);
+  }
+
+  // Verify file size
+  if (BigInt(size) !== f.sizeBytes) {
+    throw new Error('File size mismatch');
+  }
+
+  // Prepare multipart form data
+  const body = new FormData();
+
+  const blob = new Blob(
+    [new Uint8Array(Buffer.concat(chunks))],
+    {
+      type: f.detectedMimeType
+    }
+  );
+
+  body.append(
+    'file',
+    blob,
+    f.originalName
+  );
+
+  // Upload attachment to Zoho CRM
+  return zohoPost(
+    'Customers/' + customer + '/Attachments',
+    body
+  );
+}

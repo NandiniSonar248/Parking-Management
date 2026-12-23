@@ -1,0 +1,126 @@
+export const ROLE_NAMES = [
+  'SUPER_ADMIN',
+  'PARKING_MANAGER',
+  'PARKING_OPERATOR',
+  'CASHIER',
+  'SECURITY_STAFF',
+  'AUDITOR',
+] as const;
+
+export type RoleName = (typeof ROLE_NAMES)[number];
+
+export const PERMISSIONS = {
+  // System & RBAC
+  USER_MANAGE: 'user:manage',
+  DEVICE_MANAGE: 'device:manage',
+  BACKUP_MANAGE: 'backup:manage',
+  AUDIT_VIEW: 'audit:view',
+
+  // Facility & Pricing
+  FACILITY_VIEW: 'facility:view',
+  FACILITY_CONFIGURE: 'facility:configure',
+  RATE_CONFIGURE: 'rate:configure',
+
+  // Vehicles & Sessions
+  VEHICLE_READ: 'vehicle:read',
+  VEHICLE_WRITE: 'vehicle:write',
+  SESSION_ENTRY: 'session:entry',
+  SESSION_EXIT: 'session:exit',
+  SESSION_VERIFY_EXIT: 'session:verify_exit',
+  SESSION_CANCEL: 'session:cancel',
+
+  // Payments & Refunds
+  PAYMENT_VIEW: 'payment:view',
+  PAYMENT_RECORD: 'payment:record',
+  PAYMENT_VERIFY: 'payment:verify',
+  PAYMENT_REFUND: 'payment:refund',
+
+  // Files & Chat
+  FILE_VIEW: 'file:view',
+  FILE_UPLOAD: 'file:upload',
+  FILE_DELETE: 'file:delete',
+  CHAT_PARTICIPATE: 'chat:participate',
+
+  // Sync
+  SYNC_TRIGGER: 'sync:trigger',
+  SYNC_RESOLVE_CONFLICT: 'sync:resolve_conflict',
+} as const;
+
+export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export const ROLE_PERMISSIONS_MAP: Record<RoleName, readonly PermissionCode[]> = {
+  SUPER_ADMIN: Object.values(PERMISSIONS),
+  PARKING_MANAGER: [
+    PERMISSIONS.AUDIT_VIEW,
+    PERMISSIONS.FACILITY_VIEW,
+    PERMISSIONS.FACILITY_CONFIGURE,
+    PERMISSIONS.RATE_CONFIGURE,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.VEHICLE_WRITE,
+    PERMISSIONS.SESSION_ENTRY,
+    PERMISSIONS.SESSION_EXIT,
+    PERMISSIONS.SESSION_VERIFY_EXIT,
+    PERMISSIONS.SESSION_CANCEL,
+    PERMISSIONS.PAYMENT_VIEW,
+    PERMISSIONS.PAYMENT_RECORD,
+    PERMISSIONS.PAYMENT_VERIFY,
+    PERMISSIONS.PAYMENT_REFUND,
+    PERMISSIONS.FILE_VIEW,
+    PERMISSIONS.FILE_UPLOAD,
+    PERMISSIONS.FILE_DELETE,
+    PERMISSIONS.CHAT_PARTICIPATE,
+    PERMISSIONS.SYNC_TRIGGER,
+    PERMISSIONS.SYNC_RESOLVE_CONFLICT,
+  ],
+  PARKING_OPERATOR: [
+    PERMISSIONS.FACILITY_VIEW,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.VEHICLE_WRITE,
+    PERMISSIONS.SESSION_ENTRY,
+    PERMISSIONS.SESSION_EXIT,
+    PERMISSIONS.SESSION_VERIFY_EXIT,
+    PERMISSIONS.PAYMENT_VIEW,
+    PERMISSIONS.PAYMENT_RECORD,
+    PERMISSIONS.FILE_VIEW,
+    PERMISSIONS.FILE_UPLOAD,
+    PERMISSIONS.CHAT_PARTICIPATE,
+    PERMISSIONS.SYNC_TRIGGER,
+  ],
+  CASHIER: [
+    PERMISSIONS.FACILITY_VIEW,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.PAYMENT_VIEW,
+    PERMISSIONS.PAYMENT_RECORD,
+    PERMISSIONS.FILE_VIEW,
+    PERMISSIONS.FILE_UPLOAD,
+    PERMISSIONS.CHAT_PARTICIPATE,
+    PERMISSIONS.SYNC_TRIGGER,
+  ],
+  SECURITY_STAFF: [
+    PERMISSIONS.FACILITY_VIEW,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.SESSION_VERIFY_EXIT,
+    PERMISSIONS.FILE_VIEW,
+    PERMISSIONS.FILE_UPLOAD,
+    PERMISSIONS.CHAT_PARTICIPATE,
+    PERMISSIONS.SYNC_TRIGGER,
+  ],
+  AUDITOR: [
+    PERMISSIONS.AUDIT_VIEW,
+    PERMISSIONS.FACILITY_VIEW,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.PAYMENT_VIEW,
+    PERMISSIONS.FILE_VIEW,
+  ],
+};
+
+export function hasPermission(
+  role: RoleName,
+  permission: PermissionCode,
+  grantedCodes?: readonly string[]
+): boolean {
+  if (grantedCodes && grantedCodes.length > 0) {
+    return grantedCodes.includes(permission);
+  }
+  return ROLE_PERMISSIONS_MAP[role]?.includes(permission) ?? false;
+}

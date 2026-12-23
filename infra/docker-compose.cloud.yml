@@ -1,0 +1,31 @@
+services:
+  postgres-cloud:
+    image: postgres:16-alpine
+    container_name: parking-postgres-cloud
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${CLOUD_POSTGRES_PASSWORD:-CHANGE_ME_CLOUD}
+      POSTGRES_DB: parking_cloud
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pg_cloud_data:/var/lib/postgresql/data
+
+  minio-cloud:
+    image: minio/minio:latest
+    container_name: parking-minio-cloud
+    restart: unless-stopped
+    command: server /data --console-address ":9011"
+    environment:
+      MINIO_ROOT_USER: ${CLOUD_S3_ACCESS_KEY:-cloudminio}
+      MINIO_ROOT_PASSWORD: ${CLOUD_S3_SECRET_KEY:-CHANGE_ME_CLOUD_MINIO}
+    ports:
+      - "127.0.0.1:9010:9000"
+      - "127.0.0.1:9011:9001"
+    volumes:
+      - minio_cloud_data:/data
+
+volumes:
+  pg_cloud_data:
+  minio_cloud_data:

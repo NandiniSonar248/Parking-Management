@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.log
+storage-data/
+backups/
+infra/tls/certs/
+infra/tls/ca/
+coverage/
+test-results/
+playwright-report/
+.DS_Store

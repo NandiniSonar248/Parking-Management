@@ -1,0 +1,29 @@
+{
+  "name": "offline-smart-parking-system",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "build:appsail": "node scripts/pack-appsail.mjs",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm --workspace=@parking/database run generate",
+    "db:migrate": "npm --workspace=@parking/database run migrate:dev",
+    "db:deploy": "npm --workspace=@parking/database run migrate:deploy",
+    "db:seed": "npm --workspace=@parking/database run seed",
+    "dev:local": "npm --workspace=@parking/local-server run dev",
+    "dev:cloud": "npm --workspace=@parking/cloud-server run dev",
+    "dev:web": "npm --workspace=@parking/web run dev"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: parking-local-api
+    runtime: node
+    plan: free
+    buildCommand: NODE_ENV=development NPM_CONFIG_PRODUCTION=false npm ci --include=dev && npm run db:generate && npm --workspace=@parking/shared run build && npm --workspace=@parking/database run build && npm --workspace=@parking/local-server run build
+    startCommand: npm --workspace=@parking/database run migrate:deploy && npm --workspace=@parking/local-server run start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CROSS_ORIGIN_COOKIES
+        value: "true"
+      - key: ENABLE_LOCAL_CRON_BACKUPS
+        value: "false"
+      - key: STORAGE_DRIVER
+        value: local
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: LOCAL_ORIGIN_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: ENCRYPTION_MASTER_KEY
+        sync: false
+      - key: BLIND_INDEX_KEY
+        sync: false

@@ -1,0 +1,627 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum RoleName {
+  SUPER_ADMIN
+  PARKING_MANAGER
+  PARKING_OPERATOR
+  CASHIER
+  SECURITY_STAFF
+  AUDITOR
+}
+
+enum DeviceStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum VehicleType {
+  CAR
+  BIKE
+  SUV
+  COMMERCIAL
+}
+
+enum SlotStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  MAINTENANCE
+}
+
+enum ParkingStatus {
+  PARKED
+  EXITED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+  OVERDUE
+}
+
+enum PaymentMethod {
+  CASH
+  OFFLINE_CARD_TERMINAL
+  OFFLINE_UPI_MANUAL
+  CORPORATE_VOUCHER
+  ONLINE_GATEWAY
+}
+
+enum PaymentVerificationState {
+  RECORDED_LOCALLY
+  VERIFIED
+  FAILED_VERIFICATION
+}
+
+enum TransactionType {
+  CHARGE
+  PAYMENT
+  REFUND
+  ADJUSTMENT
+}
+
+enum QRType {
+  PERMANENT_FACILITY
+  PERMANENT_ZONE
+  VEHICLE_SESSION
+}
+
+enum FileUploadStatus {
+  PENDING_LOCAL
+  UPLOADING_LOCAL
+  STORED_LOCAL
+  SYNCING_CLOUD
+  SYNCED_CLOUD
+  FAILED
+  CORRUPTED
+}
+
+enum SyncStatus {
+  PENDING
+  PROCESSING
+  SYNCED
+  FAILED
+  CONFLICT
+}
+
+enum SyncOperationType {
+  CREATE
+  UPDATE
+  DELETE
+  ENTRY
+  EXIT
+  PAYMENT
+  REFUND
+  FILE_UPLOAD
+}
+
+enum EntityType {
+  VEHICLE_OWNER
+  VEHICLE
+  PARKING_SESSION
+  PARKING_SLOT
+  PAYMENT
+  PAYMENT_TRANSACTION
+  FILE_METADATA
+  CHAT_MESSAGE
+  PARKING_RATE
+}
+
+enum ParkingEventType {
+  VEHICLE_ENTRY
+  VEHICLE_EXIT
+  SLOT_REASSIGNED
+  PAYMENT_RECORDED
+  PAYMENT_VERIFIED
+  REFUND_ISSUED
+  SESSION_CANCELLED
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+// ==========================================
+// 1. AUTHENTICATION, RBAC & DEVICES
+// ==========================================
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        RoleName         @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id               String               @id @default(uuid()) @db.Uuid
+  username         String               @unique
+  email            String?              @unique
+  fullName         String
+  passwordHash     String
+  isActive         Boolean              @default(true)
+  roleId           String               @db.Uuid
+  role             Role                 @relation(fields: [roleId], references: [id])
+  facilityId       String?              @db.Uuid
+  facility         ParkingFacility?     @relation(fields: [facilityId], references: [id])
+  lastLoginAt      DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  sessions         UserSession[]
+  auditLogs        AuditLog[]
+  notifications    Notification[]
+  chatMessages     ChatMessage[]
+  uploadedFiles    FileMetadata[]
+  approvedDevices  Device[]             @relation("DeviceApprover")
+  recordedPayments PaymentTransaction[] @relation("RecordedByUser")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId         String    @db.Uuid
+  device           Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  tokenFamily      String    @db.Uuid
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revokedReason    String?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([tokenFamily])
+}
+
+model Device {
+  id              String           @id @default(uuid()) @db.Uuid
+  facilityId      String           @db.Uuid
+  facility        ParkingFacility  @relation(fields: [facilityId], references: [id])
+  deviceCode      String           @unique
+  name            String
+  deviceType      String
+  publicKeyOrHash String
+  status          DeviceStatus     @default(PENDING_APPROVAL)
+  approvedById    String?          @db.Uuid
+  approvedBy      User?            @relation("DeviceApprover", fields: [approvedById], references: [id])
+  lastSeenAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  sessions        UserSession[]
+  syncOperations  SyncOperation[]
+  syncCheckpoints SyncCheckpoint[]
+  auditLogs       AuditLog[]
+
+  @@index([facilityId, status])
+}
+
+// ==========================================
+// 2. FACILITY, ZONES, SLOTS & RATES
+// ==========================================
+
+model ParkingFacility {
+  id              String           @id @default(uuid()) @db.Uuid
+  code            String           @unique
+  name            String
+  address         String?
+  timezone        String           @default("UTC")
+  localOriginUrl  String
+  totalCapacity   Int              @default(0)
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  zones           ParkingZone[]
+  devices         Device[]
+  users           User[]
+  rates           ParkingRate[]
+  sessions        ParkingSession[]
+  qrIdentifiers   QRIdentifier[]
+  syncCheckpoints SyncCheckpoint[]
+}
+
+model ParkingZone {
+  id            String          @id @default(uuid()) @db.Uuid
+  facilityId    String          @db.Uuid
+  facility      ParkingFacility @relation(fields: [facilityId], references: [id])
+  code          String
+  name          String
+  floorLevel    String
+  capacity      Int
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  slots         ParkingSlot[]
+  qrIdentifiers QRIdentifier[]
+
+  @@unique([facilityId, code])
+}
+
+model ParkingSlot {
+  id          String           @id @default(uuid()) @db.Uuid
+  zoneId      String           @db.Uuid
+  zone        ParkingZone      @relation(fields: [zoneId], references: [id])
+  slotNumber  String
+  vehicleType VehicleType
+  status      SlotStatus       @default(AVAILABLE)
+  version     Int              @default(1)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  sessions    ParkingSession[]
+
+  @@unique([zoneId, slotNumber])
+  @@index([status, vehicleType])
+}
+
+model ParkingRate {
+  id              String           @id @default(uuid()) @db.Uuid
+  facilityId      String           @db.Uuid
+  facility        ParkingFacility  @relation(fields: [facilityId], references: [id])
+  vehicleType     VehicleType
+  name            String
+  currency        String           @default("INR")
+  gracePeriodMins Int              @default(15)
+  baseFee         Decimal          @db.Decimal(10, 2)
+  hourlyRate      Decimal          @db.Decimal(10, 2)
+  dailyMaxRate    Decimal          @db.Decimal(10, 2)
+  effectiveFrom   DateTime         @default(now())
+  isActive        Boolean          @default(true)
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  sessions        ParkingSession[]
+
+  @@index([facilityId, vehicleType, isActive])
+}
+
+// ==========================================
+// 3. VEHICLES, OWNERS & PARKING SESSIONS
+// ==========================================
+
+model VehicleOwner {
+  id             String     @id @default(uuid()) @db.Uuid
+  fullName       String
+  phoneEncrypted String
+  phoneHash      String
+  phoneLast4     String
+  emailEncrypted String?
+  notes          String?
+  version        Int        @default(1)
+  originDeviceId String?    @db.Uuid
+  syncStatus     SyncStatus @default(PENDING)
+  cloudSyncedAt  DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  vehicles       Vehicle[]
+
+  @@index([fullName])
+  @@index([phoneHash])
+}
+
+model Vehicle {
+  id                 String           @id @default(uuid()) @db.Uuid
+  registrationNumber String           @unique
+  vehicleType        VehicleType
+  brand              String?
+  model              String?
+  color              String?
+  ownerId            String           @db.Uuid
+  owner              VehicleOwner     @relation(fields: [ownerId], references: [id])
+  version            Int              @default(1)
+  originDeviceId     String?          @db.Uuid
+  syncStatus         SyncStatus       @default(PENDING)
+  cloudSyncedAt      DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  deletedAt          DateTime?
+
+  sessions           ParkingSession[]
+  files              FileMetadata[]
+
+  @@index([ownerId])
+  @@index([vehicleType])
+}
+
+model ParkingSession {
+  id              String            @id @default(uuid()) @db.Uuid
+  sessionCode     String            @unique
+  facilityId      String            @db.Uuid
+  facility        ParkingFacility   @relation(fields: [facilityId], references: [id])
+  vehicleId       String            @db.Uuid
+  vehicle         Vehicle           @relation(fields: [vehicleId], references: [id])
+  slotId          String            @db.Uuid
+  slot            ParkingSlot       @relation(fields: [slotId], references: [id])
+  rateId          String            @db.Uuid
+  rate            ParkingRate       @relation(fields: [rateId], references: [id])
+  rateSnapshot    Json
+  entryTime       DateTime
+  exitTime        DateTime?
+  durationMinutes Int?
+  calculatedFee   Decimal           @default(0) @db.Decimal(10, 2)
+  discountAmount  Decimal           @default(0) @db.Decimal(10, 2)
+  finalAmount     Decimal           @default(0) @db.Decimal(10, 2)
+  parkingStatus   ParkingStatus     @default(PARKED)
+  paymentStatus   PaymentStatus     @default(UNPAID)
+  entryDeviceId   String?           @db.Uuid
+  exitDeviceId    String?           @db.Uuid
+  version         Int               @default(1)
+  syncStatus      SyncStatus        @default(PENDING)
+  cloudSyncedAt   DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+
+  qrIdentifier    QRIdentifier?
+  payments        Payment[]
+  eventLogs       ParkingEventLog[]
+  files           FileMetadata[]
+  chatMessages    ChatMessage[]
+
+  @@index([facilityId, parkingStatus])
+  @@index([vehicleId, parkingStatus])
+  @@index([slotId, parkingStatus])
+  @@index([entryTime])
+}
+
+model ParkingEventLog {
+  id             String           @id @default(uuid()) @db.Uuid
+  sessionId      String           @db.Uuid
+  session        ParkingSession   @relation(fields: [sessionId], references: [id])
+  eventType      ParkingEventType
+  sequenceNumber BigInt           @default(autoincrement())
+  deviceId       String?          @db.Uuid
+  actorUserId    String?          @db.Uuid
+  idempotencyKey String           @unique
+  payload        Json
+  occurredAt     DateTime
+  createdAt      DateTime         @default(now())
+
+  @@index([sessionId, sequenceNumber])
+}
+
+// ==========================================
+// 4. PAYMENTS & TRANSACTIONS
+// ==========================================
+
+model Payment {
+  id             String               @id @default(uuid()) @db.Uuid
+  sessionId      String               @db.Uuid
+  session        ParkingSession       @relation(fields: [sessionId], references: [id])
+  receiptNumber  String               @unique
+  amountDue      Decimal              @db.Decimal(10, 2)
+  amountPaid     Decimal              @default(0) @db.Decimal(10, 2)
+  amountRefunded Decimal              @default(0) @db.Decimal(10, 2)
+  currency       String               @default("INR")
+  paymentStatus  PaymentStatus        @default(UNPAID)
+  version        Int                  @default(1)
+  syncStatus     SyncStatus           @default(PENDING)
+  cloudSyncedAt  DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  transactions   PaymentTransaction[]
+
+  @@index([sessionId])
+  @@index([paymentStatus])
+}
+
+model PaymentTransaction {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  paymentId          String                   @db.Uuid
+  payment            Payment                  @relation(fields: [paymentId], references: [id])
+  idempotencyKey     String                   @unique
+  transactionType    TransactionType
+  method             PaymentMethod
+  amount             Decimal                  @db.Decimal(10, 2)
+  verificationState  PaymentVerificationState @default(RECORDED_LOCALLY)
+  externalReference  String?
+  notes              String?
+  recordedByUserId   String?                  @db.Uuid
+  recordedByUser     User?                    @relation("RecordedByUser", fields: [recordedByUserId], references: [id])
+  recordedByDeviceId String?                  @db.Uuid
+  recordedAt         DateTime
+  verifiedAt         DateTime?
+  syncStatus         SyncStatus               @default(PENDING)
+  cloudSyncedAt      DateTime?
+  createdAt          DateTime                 @default(now())
+
+  @@index([paymentId, createdAt])
+  @@index([verificationState])
+}
+
+// ==========================================
+// 5. QR IDENTIFIERS
+// ==========================================
+
+model QRIdentifier {
+  id          String           @id @default(uuid()) @db.Uuid
+  qrType      QRType
+  publicToken String           @unique
+  facilityId  String?          @db.Uuid
+  facility    ParkingFacility? @relation(fields: [facilityId], references: [id])
+  zoneId      String?          @db.Uuid
+  zone        ParkingZone?     @relation(fields: [zoneId], references: [id])
+  sessionId   String?          @unique @db.Uuid
+  session     ParkingSession?  @relation(fields: [sessionId], references: [id])
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([qrType, isActive])
+}
+
+// ==========================================
+// 6. FILES, CHAT & NOTIFICATIONS
+// ==========================================
+
+model FileMetadata {
+  id               String           @id @default(uuid()) @db.Uuid
+  originalName     String
+  storedFileName   String
+  mimeType         String
+  detectedMimeType String
+  extension        String
+  sizeBytes        BigInt
+  sha256Checksum   String
+  bucketName       String
+  objectKey        String           @unique
+  uploadStatus     FileUploadStatus @default(PENDING_LOCAL)
+  uploadedChunks   Int              @default(0)
+  totalChunks      Int              @default(1)
+  vehicleId        String?          @db.Uuid
+  vehicle          Vehicle?         @relation(fields: [vehicleId], references: [id])
+  sessionId        String?          @db.Uuid
+  session          ParkingSession?  @relation(fields: [sessionId], references: [id])
+  uploadedByUserId String?          @db.Uuid
+  uploadedByUser   User?            @relation(fields: [uploadedByUserId], references: [id])
+  originDeviceId   String?          @db.Uuid
+  syncStatus       SyncStatus       @default(PENDING)
+  cloudSyncedAt    DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  deletedAt        DateTime?
+
+  @@index([vehicleId])
+  @@index([sessionId])
+  @@index([uploadStatus, syncStatus])
+}
+
+model ChatMessage {
+  id             String          @id @default(uuid()) @db.Uuid
+  sessionId      String?         @db.Uuid
+  session        ParkingSession? @relation(fields: [sessionId], references: [id])
+  senderUserId   String          @db.Uuid
+  sender         User            @relation(fields: [senderUserId], references: [id])
+  originDeviceId String?         @db.Uuid
+  channel        String          @default("FACILITY_GENERAL")
+  messageText    String
+  syncStatus     SyncStatus      @default(PENDING)
+  cloudSyncedAt  DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([sessionId, createdAt])
+  @@index([channel, createdAt])
+}
+
+model Notification {
+  id        String               @id @default(uuid()) @db.Uuid
+  userId    String?              @db.Uuid
+  user      User?                @relation(fields: [userId], references: [id])
+  severity  NotificationSeverity @default(INFO)
+  category  String
+  title     String
+  message   String
+  metadata  Json?
+  isRead    Boolean              @default(false)
+  createdAt DateTime             @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+// ==========================================
+// 7. AUDIT TRAIL & SYNCHRONIZATION ENGINE
+// ==========================================
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  actorUser   User?    @relation(fields: [actorUserId], references: [id])
+  deviceId    String?  @db.Uuid
+  device      Device?  @relation(fields: [deviceId], references: [id])
+  action      String
+  entityType  String
+  entityId    String?
+  ipAddress   String?
+  beforeState Json?
+  afterState  Json?
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+}
+
+model SyncOperation {
+  id             String            @id @default(uuid()) @db.Uuid
+  idempotencyKey String            @unique
+  entityType     EntityType
+  entityId       String            @db.Uuid
+  operationType  SyncOperationType
+  deviceId       String?           @db.Uuid
+  device         Device?           @relation(fields: [deviceId], references: [id])
+  dependsOnId    String?           @db.Uuid
+  sequenceNumber BigInt            @default(autoincrement())
+  payloadVersion Int               @default(1)
+  payload        Json
+  syncStatus     SyncStatus        @default(PENDING)
+  retryCount     Int               @default(0)
+  nextRetryAt    DateTime?
+  lastError      String?
+  conflictReason String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([syncStatus, nextRetryAt, sequenceNumber])
+  @@index([entityType, entityId])
+}
+
+model SyncCheckpoint {
+  id              String          @id @default(uuid()) @db.Uuid
+  facilityId      String          @db.Uuid
+  facility        ParkingFacility @relation(fields: [facilityId], references: [id])
+  deviceId        String?         @db.Uuid
+  device          Device?         @relation(fields: [deviceId], references: [id])
+  direction       String
+  lastSequenceAck BigInt          @default(0)
+  lastSyncedAt    DateTime?
+  lastBatchId     String?         @db.Uuid
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([facilityId, deviceId, direction])
+}
